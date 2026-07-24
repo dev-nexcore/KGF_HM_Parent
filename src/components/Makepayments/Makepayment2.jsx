@@ -110,6 +110,8 @@ export default function Payments({ fee, onBack }) {
   // Fee type detection — use raw invoiceType (from DB) for accuracy, fallback to display string
   const isSecurityDeposit = fee?.invoiceType === 'security_deposit' 
     || fee?.type?.toLowerCase().includes('security');
+  const isHostelFee = fee?.invoiceType === 'hostel_fee'
+    || fee?.type?.toLowerCase().includes('hostel');
   const totalAmount = fee?.amount || 0;
   // Monthly base: both security deposit and hostel fee = 3 months × monthly rate
   const monthlyBase = Math.round(totalAmount / 3);
@@ -220,7 +222,7 @@ export default function Payments({ fee, onBack }) {
         <div className="bg-white rounded-2xl px-4 sm:px-8 py-6 sm:py-8 shadow-[0px_10px_20px_rgba(0,0,0,0.08)] border border-gray-100 relative overflow-hidden">
           <div className="absolute top-0 left-0 right-0 h-2 bg-[#4F8DCF]" />
           <h3 className="text-lg sm:text-xl md:text-2xl font-bold mb-4 sm:mb-6 text-gray-900">
-            Payment Summary — {isSecurityDeposit ? 'Security Deposit' : 'Hostel Fee (Quarterly)'}
+            Payment Summary — {isSecurityDeposit ? 'Security Deposit' : isHostelFee ? 'Hostel Fee (Quarterly)' : (fee?.type || 'Standard Fee')}
           </h3>
 
           {isSecurityDeposit ? (
@@ -266,7 +268,7 @@ export default function Payments({ fee, onBack }) {
                 </div>
               </div>
             </div>
-          ) : (
+          ) : isHostelFee ? (
             /* ─── HOSTEL FEE (3-MONTH) SUMMARY ─── */
             <div className="bg-gray-50 p-6 rounded-2xl border border-gray-200/80 mb-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-gray-200 pb-4 gap-2">
@@ -341,6 +343,38 @@ export default function Payments({ fee, onBack }) {
                 </div>
               </div>
             </div>
+          ) : (
+            /* ─── GENERIC FEE SUMMARY ─── */
+            <div className="bg-gray-50 p-6 rounded-2xl border border-gray-200/80 mb-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-gray-200 pb-4 gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="p-2 bg-green-100 text-green-700 rounded-lg text-xs">📄</span>
+                  <h4 className="text-sm sm:text-base font-bold text-gray-900">{fee?.type || 'Fee'} Details</h4>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+
+                <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex justify-between items-center">
+                  <div>
+                    <span className="font-bold text-gray-900 block mb-0.5 text-sm">Invoice Amount</span>
+                    <span className="text-[11px] text-gray-500 font-medium">Standard billing charge</span>
+                  </div>
+                  <span className="font-extrabold text-gray-800 text-base sm:text-lg">₹ {totalAmount.toLocaleString()}</span>
+                </div>
+
+                <div className="flex justify-between items-center p-4 sm:p-5 bg-green-600/10 rounded-2xl border-2 border-green-300/50 mt-2">
+                  <div>
+                    <p className="text-xs text-green-700 font-bold uppercase tracking-wider mb-1">Current Invoice — {fee?.type || 'Fee'}</p>
+                    <p className="text-base sm:text-lg font-extrabold text-gray-900">Standard Billing ({fee?.due || todayStr})</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-xs text-gray-500 font-bold uppercase tracking-wider mb-1">Total Payable</p>
+                    <p className="text-xl sm:text-2xl md:text-3xl font-extrabold text-green-700">₹ {totalAmount.toLocaleString()}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
           )}
 
           {fee && (
@@ -358,6 +392,15 @@ export default function Payments({ fee, onBack }) {
               <span>Payment Method</span>
               <span className="text-xs bg-emerald-50 text-emerald-600 font-bold px-2.5 py-1 rounded-full border border-emerald-200">Official Channel</span>
             </h3>
+
+            {fee && (
+              <div className="mb-8 p-5 sm:p-6 bg-[#4F8DCF]/5 border border-[#4F8DCF]/20 rounded-2xl flex flex-col sm:flex-row items-center gap-4 sm:gap-6 justify-between">
+                <div>
+                  <h4 className="font-bold text-gray-900 mb-1">Make Payment for {fee.type}</h4>
+                  <p className="text-sm text-gray-500">{isSecurityDeposit ? 'Complete your security deposit payment.' : isHostelFee ? 'Pay your quarterly dues to secure your accommodation.' : 'Complete your pending fee payment.'}</p>
+                </div>
+              </div>
+            )}
 
             <div className="p-4 sm:p-6 md:p-8 rounded-2xl bg-gray-50/70 border border-gray-200/80 space-y-6">
               

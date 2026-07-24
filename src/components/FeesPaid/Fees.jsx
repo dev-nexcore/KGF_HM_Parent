@@ -41,8 +41,11 @@ export default function FeesSection() {
         setStudentInfo({
           name: `${response.data.firstName || ''} ${response.data.lastName || ''}`.trim(),
           studentId: response.data.studentId || studentId,
+          roomNo: response.data.roomNo,
         });
 
+        const formatD = (d) => d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "";
+        
         // Map invoices to feesData format
         const formattedFees = (data.allInvoices || []).map(inv => ({
           id: inv._id,
@@ -54,6 +57,8 @@ export default function FeesSection() {
           paid: inv.paidDate ? new Date(inv.paidDate).toLocaleDateString('en-GB') : 'N/A',
           status: inv.status,
           method: inv.method || 'N/A',
+          billingCycle: (inv.billingCycleStart && inv.billingCycleEnd) ? `${formatD(inv.billingCycleStart)} - ${formatD(inv.billingCycleEnd)}` : '-',
+          ...inv
         }));
 
         // Map payment history to transactionData format
@@ -63,6 +68,8 @@ export default function FeesSection() {
           amount: `₹ ${txn.amount.toLocaleString()}`,
           method: txn.method,
           status: txn.status,
+          billingCycle: (txn.billingCycleStart && txn.billingCycleEnd) ? `${formatD(txn.billingCycleStart)} - ${formatD(txn.billingCycleEnd)}` : '-',
+          ...txn
         }));
 
         setFeesData(formattedFees);
@@ -80,131 +87,229 @@ export default function FeesSection() {
   }, []);
 
   const downloadReceipt = async (row) => {
-    const { jsPDF } = await import("jspdf");
-    const doc = new jsPDF({ unit: 'pt', format: 'a4' });
-    const pageW = doc.internal.pageSize.getWidth();
-    const pageH = doc.internal.pageSize.getHeight();
+    const printWindow = window.open("", "_blank", "width=900,height=700");
+    if (!printWindow) {
+      alert("Popup blocked. Please allow popups for this site.");
+      return;
+    }
 
-    // ── Background ──────────────────────────────────────────────────
-    doc.setFillColor(245, 247, 250);
-    doc.rect(0, 0, pageW, pageH, 'F');
+    const inv = row;
+    const paidAmount = inv.status === "paid" || inv.status === "Paid"
+      ? (inv.paidAmount > 0 ? inv.paidAmount : inv.amount)
+      : (inv.paidAmount || 0);
+    const remaining = Math.max(0, (inv.amount || 0) - paidAmount);
+    
+    let statusClass = "status-unpaid";
+    let statusText = "UNPAID";
+    if (inv.status === "paid" || inv.status === "Paid" || inv.status === "Completed") {
+       statusClass = "status-paid";
+       statusText = "PAID";
+    } else if (inv.status === "overdue" || inv.status === "Overdue") {
+       statusClass = "status-overdue";
+       statusText = "OVERDUE";
+    } else if (paidAmount > 0 && remaining > 0) {
+       statusClass = "status-partial";
+       statusText = "PARTIAL";
+    }
 
-    // ── Header Banner ────────────────────────────────────────────────
-    doc.setFillColor(79, 141, 207);
-    doc.rect(0, 0, pageW, 90, 'F');
+    const itemsToRender = inv.items && inv.items.length > 0 ? inv.items : [{ invoiceType: inv.type || inv.invoiceType || "Hostel Fee", amount: inv.amount }];
+    const itemsHtml = itemsToRender.map((item, idx) => {
+      const categoryName = (item.categoryName || item.invoiceType || "Item").replace(/_/g, " ");
+      let itemDesc = null;
+      if (item.invoiceType === "security_deposit" || categoryName.toLowerCase().includes("security")) {
+        itemDesc = `<p style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2;">One-time refundable security deposit based on admission criteria.</p>`;
+      }
+      else if (item.invoiceType === "hostel_fee" || categoryName.toLowerCase().includes("hostel")) {
+        let monthBreakdown = "";
+        if (inv.billingCycleStart) {
+          const months = [];
+          for (let i = 0; i < 3; i++) {
+            const start = new Date(inv.billingCycleStart);
+            start.setMonth(start.getMonth() + i);
+            const end = new Date(start);
+            end.setMonth(end.getMonth() + 1);
+            end.setDate(end.getDate() - 1);
+            const fmt = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+            months.push(
+              `<div style="display:flex; justify-content:space-between; width:100%; margin-top:4px;">
+                 <span style="font-size:8.5px; font-weight:500;">• ${fmt(start)} - ${fmt(end)}</span>
+                 <span style="font-size:8.5px; font-weight:500;">Rs. ${Math.round((item.amount || inv.amount || 0) / 3).toLocaleString("en-IN")}</span>
+               </div>`
+            );
+          }
+          monthBreakdown = `<div style="margin-top:8px; padding-top:4px; border-top:1px solid rgba(168,176,150,0.2);">${months.join("")}</div>`;
+        }
+        itemDesc = `
+          <div style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2; width:100%;">
+            <p style="margin:0;">Quarterly hostel fee allocation for Room ${studentInfo?.roomNo || inv.roomNo || "N/A"}.</p>
+            ${monthBreakdown}
+          </div>
+        `;
+      }
+      else if (item.invoiceType === "mess_fee" || categoryName.toLowerCase().includes("mess")) {
+        itemDesc = `<p style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2;">Standard monthly mess and dining charges.</p>`;
+      }
+      else if (item.invoiceType === "maintenance_fee" || categoryName.toLowerCase().includes("maintenance")) {
+        itemDesc = `<p style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2;">Periodic maintenance and facility usage charges.</p>`;
+      }
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(22);
-    doc.setTextColor(255, 255, 255);
-    doc.text('KGF HOSTEL MANAGEMENT', pageW / 2, 36, { align: 'center' });
+      return `
+        <div style="margin-bottom:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+            <div style="flex:1;">
+              <p style="font-size:13px; font-weight:700; color:#1E293B; margin:0; text-transform:capitalize;">${categoryName}</p>
+              ${itemDesc || ''}
+            </div>
+            <p style="font-size:13px; font-weight:700; color:#1E293B; margin:0; white-space:nowrap; padding-left:16px;">Rs. ${Number(item.amount || inv.amount || 0).toLocaleString("en-IN")}</p>
+          </div>
+        </div>
+      `;
+    }).join("");
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(11);
-    doc.text('Official Payment Receipt', pageW / 2, 58, { align: 'center' });
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="UTF-8" />
+        <title>Receipt - ${studentInfo.name}</title>
+        <style>
+          * { box-sizing: border-box; margin: 0; padding: 0; }
+          body { font-family: Arial, sans-serif; background: #fff; color: #1A1F16; font-size: 14px; margin: 0; padding: 0; }
+          .container { width: 100%; max-width: 520px; margin: 40px auto; background: #fff; border: 1px solid #E5E7EB; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
+          
+          /* Header */
+          .header { background-color: #a8b096; padding: 16px; display: flex; align-items: center; justify-content: space-between; position: relative; height: 100px; }
+          .logo-box { background: #fff; padding: 4px; height: 64px; width: 64px; display: flex; align-items: center; justify-content: center; }
+          .logo-box img { max-height: 100%; max-width: 100%; }
+          .header-text { text-align: center; flex: 1; padding: 0 8px; margin-top: 8px; }
+          .header-text h2 { font-size: 18px; font-weight: 900; color: #1A1F16; margin: 0; line-height: 1.1; }
+          .header-text p.org { font-size: 12px; font-weight: 600; color: #3E4B28; margin: 0; }
+          .header-text p.doc { font-size: 10px; font-style: italic; font-weight: 600; color: #333; margin: 2px 0 0 0; }
+          .header-text p.addr { font-size: 8px; color: #333; margin: 0; line-height: 1.1; }
+          
+          .content { padding: 0 20px 20px 20px; background: #fff; }
+          
+          .status-badge-container { display: flex; justify-content: center; margin-top: -12px; margin-bottom: 20px; position: relative; z-index: 10; }
+          .status-badge { padding: 4px 24px; border-radius: 2px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #fff; letter-spacing: 0.05em; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+          .status-paid { background: #10B981; }
+          .status-unpaid { background: #EF4444; }
+          .status-overdue { background: #DC2626; }
+          .status-partial { background: #F59E0B; }
 
-    doc.setFontSize(9);
-    doc.text('KGF Hostel, Ground Floor, Admin Block | kgfhostel@sbi', pageW / 2, 75, { align: 'center' });
+          /* Details Box */
+          .details-box { border: 1px solid rgba(168, 176, 150, 0.5); border-radius: 2px; padding: 12px; margin-bottom: 16px; }
+          .billed-to { border-bottom: 1px solid rgba(168, 176, 150, 0.3); padding-bottom: 12px; margin-bottom: 12px; }
+          .billed-to .label { font-size: 9px; font-weight: 700; color: #64748B; text-transform: uppercase; margin: 0 0 4px 0; }
+          .billed-to .name { font-size: 12px; font-weight: 700; color: #1E293B; margin: 0; text-transform: capitalize; }
+          .billed-to .sub { font-size: 10px; color: #64748B; margin: 2px 0 0 0; }
+          
+          .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+          .info-block .label { font-size: 9px; font-weight: 700; color: #64748B; text-transform: uppercase; margin: 0 0 2px 0; }
+          .info-block .value { font-size: 11px; font-weight: 700; color: #1E293B; margin: 0; }
 
-    // ── Receipt Status Badge ─────────────────────────────────────────
-    const isPaid = row.status === 'Paid' || row.status === 'paid';
-    doc.setFillColor(isPaid ? 34 : 255, isPaid ? 197 : 165, isPaid ? 94 : 0);
-    doc.roundedRect(pageW / 2 - 55, 100, 110, 28, 6, 6, 'F');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12);
-    doc.setTextColor(255, 255, 255);
-    doc.text(isPaid ? '✓  PAID' : '⚠  PENDING', pageW / 2, 119, { align: 'center' });
+          /* Items Box */
+          .items-box { border: 1px solid rgba(168, 176, 150, 0.5); border-radius: 2px; margin-bottom: 16px; }
+          .items-header { display: flex; justify-content: space-between; border-bottom: 1px solid rgba(168, 176, 150, 0.5); background: #F8FAF5; padding: 8px 12px; }
+          .items-header span { font-size: 9px; font-weight: 700; color: #64748B; text-transform: uppercase; }
+          .items-content { padding: 12px; }
+          .items-footer { border-top: 1px solid rgba(168, 176, 150, 0.5); background: #F8FAF5; padding: 12px; display: flex; justify-content: space-between; align-items: center; }
+          .items-footer .label { font-size: 12px; font-weight: 900; color: #1E293B; text-transform: uppercase; letter-spacing: 0.02em; }
+          .items-footer .value { font-size: 13px; font-weight: 900; color: #1E293B; }
 
-    // ── Receipt Info Box ─────────────────────────────────────────────
-    doc.setFillColor(255, 255, 255);
-    doc.roundedRect(40, 145, pageW - 80, 78, 8, 8, 'F');
-    doc.setDrawColor(220, 225, 235);
-    doc.setLineWidth(0.5);
-    doc.roundedRect(40, 145, pageW - 80, 78, 8, 8, 'S');
+          .grid-2 { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #E5E7EB; border-radius: 8px; overflow: hidden; margin-bottom: 24px; }
+          .grid-cell { padding: 10px 14px; }
+          .grid-cell.left { background: #fff; border-right: 1px solid #E5E7EB; }
+          .grid-cell.right { background: #FAFAFA; }
+          .grid-cell .label { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #9CA3AF; margin: 0 0 2px 0; }
+          .grid-cell .value { font-size: 13px; font-weight: 700; color: #111827; margin: 0; }
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor(130, 140, 160);
-    doc.text('RECEIPT NUMBER', 60, 163);
-    doc.text('DATE ISSUED', pageW / 2 + 10, 163);
+          @media print { 
+            body { padding: 0; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; } 
+            .container { border: none; max-width: 100%; box-shadow: none; margin: 0; }
+            @page { margin: 0.5in; size: A4 portrait; } 
+          }
+        </style>
+      </head>
+      <body>
+        <div class="container">
+          <div class="header">
+            <div class="logo-box">
+              <img src="${window.location.origin}/parent/logo1.svg" alt="KGF Logo" onerror="this.src='${window.location.origin}/parent/logo2.png'; this.onerror=function(){this.style.display='none'};" />
+            </div>
+            <div class="header-text">
+              <h2>KGF Boys Hostel</h2>
+              <p class="org">Kokan Global Foundation</p>
+              <p class="doc">Official Invoice</p>
+              <p class="addr">KGF Hostel, Ground Floor, Admin Block</p>
+            </div>
+            <div style="width: 64px;"></div>
+          </div>
+          
+          <div class="content">
+            <div class="status-badge-container">
+              <span class="status-badge ${statusClass}">${statusText}</span>
+            </div>
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.setTextColor(30, 40, 60);
-    doc.text(row.invoiceNumber || `RCP-${row.id?.slice(-6).toUpperCase()}`, 60, 181);
-    doc.text(new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' }), pageW / 2 + 10, 181);
+            <div class="details-box">
+              <div class="billed-to">
+                <p class="label">Billed To</p>
+                <p class="name">${studentInfo.name}</p>
+                <p class="sub">ID: ${studentInfo.studentId || "—"} | Room: ${studentInfo?.roomNo || inv.roomNo || "—"}</p>
+              </div>
+              <div class="info-grid">
+                <div class="info-block">
+                  <p class="label">Invoice Number</p>
+                  <p class="value">${inv.invoiceNumber || inv.id?.slice(-6).toUpperCase()}</p>
+                </div>
+                <div class="info-block">
+                  <p class="label">Date Issued</p>
+                  <p class="value">${inv.createdAt ? new Date(inv.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : new Date().toLocaleDateString('en-GB')}</p>
+                </div>
+              </div>
+              <div style="margin-top: 12px;">
+                <p class="label" style="font-size: 9px; font-weight: 700; color: #64748B; text-transform: uppercase; margin: 0 0 2px 0;">Due Date</p>
+                <p class="value" style="font-size: 11px; font-weight: 700; color: #1E293B; margin: 0;">${inv.dueDate ? new Date(inv.dueDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : inv.due}</p>
+              </div>
+            </div>
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor(130, 140, 160);
-    doc.text('PAYMENT DATE', 60, 205);
-    doc.text('PAYMENT METHOD', pageW / 2 + 10, 205);
+            <div class="items-box">
+              <div class="items-header">
+                <span>Description</span>
+                <span>Amount</span>
+              </div>
+              <div class="items-content">
+                ${itemsHtml}
+                <div style="font-size:10px; color:#64748B; margin-bottom:16px; margin-top:16px; white-space:pre-wrap; line-height:1.2; border-top:1px dashed rgba(168,176,150,0.5); padding-top:12px;">Notes: ${inv.description || "Generated for current billing cycle."}</div>
+                <div style="font-size:10px; color:#64748B; margin-bottom:8px;">UTR / Ref: ${inv.transactionId || "-"}</div>
+                ${inv.method ? '<div style="font-size:10px; color:#64748B; margin-bottom:8px;">Payment Method: <span style="text-transform:capitalize;">' + inv.method.replace(/_/g, " ") + '</span></div>' : ''}
+              </div>
+              <div class="items-footer">
+                <span class="label">Total Invoice Amount</span>
+                <span class="value">Rs. ${(inv.amount || 0).toLocaleString("en-IN")}</span>
+              </div>
+            </div>
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.setTextColor(30, 40, 60);
-    doc.text(row.paid !== 'N/A' ? row.paid : '—', 60, 221);
-    doc.text(row.method || 'Online / QR Code', pageW / 2 + 10, 221);
-
-    // ── Student Info ─────────────────────────────────────────────────
-    doc.setFillColor(255, 255, 255);
-    doc.roundedRect(40, 240, pageW - 80, 70, 8, 8, 'F');
-    doc.setDrawColor(220, 225, 235);
-    doc.roundedRect(40, 240, pageW - 80, 70, 8, 8, 'S');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor(79, 141, 207);
-    doc.text('STUDENT INFORMATION', 60, 258);
-
-    doc.setFontSize(10);
-    doc.setTextColor(30, 40, 60);
-    doc.text(`Name: ${studentInfo.name || 'N/A'}`, 60, 275);
-    doc.text(`Student ID: ${studentInfo.studentId || 'N/A'}`, 60, 292);
-    doc.text(`Fee Type: ${row.type}`, pageW / 2 + 10, 275);
-    doc.text(`Due Date: ${row.due}`, pageW / 2 + 10, 292);
-
-    // ── Amount Section ───────────────────────────────────────────────
-    doc.setFillColor(79, 141, 207, 0.1);
-    doc.setFillColor(237, 244, 252);
-    doc.roundedRect(40, 328, pageW - 80, 80, 8, 8, 'F');
-    doc.setDrawColor(79, 141, 207);
-    doc.setLineWidth(1);
-    doc.roundedRect(40, 328, pageW - 80, 80, 8, 8, 'S');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.setTextColor(79, 141, 207);
-    doc.text('AMOUNT PAID', pageW / 2, 350, { align: 'center' });
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(32);
-    doc.setTextColor(30, 40, 60);
-    doc.text(`Rs. ${row.amount?.toLocaleString() || '0'}`, pageW / 2, 390, { align: 'center' });
-
-    // ── Divider line ─────────────────────────────────────────────────
-    doc.setDrawColor(200, 210, 225);
-    doc.setLineWidth(0.5);
-    doc.line(40, 430, pageW - 40, 430);
-
-    // ── Note ─────────────────────────────────────────────────────────
-    doc.setFont('helvetica', 'italic');
-    doc.setFontSize(9);
-    doc.setTextColor(130, 140, 160);
-    doc.text('This is a computer-generated receipt and does not require a signature.', pageW / 2, 450, { align: 'center' });
-    doc.text('For any queries, contact the KGF Hostel Administration Office.', pageW / 2, 465, { align: 'center' });
-
-    // ── Footer ───────────────────────────────────────────────────────
-    doc.setFillColor(79, 141, 207);
-    doc.rect(0, pageH - 40, pageW, 40, 'F');
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
-    doc.setTextColor(255, 255, 255);
-    doc.text('KGF Hostel Management System', pageW / 2, pageH - 22, { align: 'center' });
-    doc.text(`Generated on ${new Date().toLocaleString('en-GB')}`, pageW / 2, pageH - 10, { align: 'center' });
-
-    // ── Save ─────────────────────────────────────────────────────────
-    const filename = `Receipt_${row.invoiceNumber || row.id?.slice(-6)}_${row.type?.replace(/\s/g, '_')}.pdf`;
-    doc.save(filename);
+            <div class="grid-2">
+              <div class="grid-cell left">
+                <p class="label">Paid So Far</p>
+                <p class="value">Rs. ${paidAmount.toLocaleString("en-IN")}</p>
+              </div>
+              <div class="grid-cell right">
+                <p class="label">Remaining</p>
+                <p class="value">Rs. ${remaining.toLocaleString("en-IN")}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <script>
+          setTimeout(() => {
+            window.print();
+          }, 500);
+        </script>
+      </body>
+      </html>
+    `);
+    printWindow.document.close();
   };
 
   if (loading) {
@@ -257,14 +362,22 @@ export default function FeesSection() {
                           {row.status}
                         </span>
                       </div>
-                      <div className="px-4 py-3 bg-gray-50/50 flex flex-wrap justify-between gap-2 text-xs text-gray-600">
-                        <div>
-                          <span className="block text-[10px] text-gray-400 font-semibold uppercase mb-0.5">Due Date</span>
-                          <span className="font-medium text-gray-700">{row.due}</span>
+                      <div className="px-4 py-3 bg-gray-50/50 flex flex-col gap-2 text-xs text-gray-600">
+                        <div className="flex justify-between">
+                          <div>
+                            <span className="block text-[10px] text-gray-400 font-semibold uppercase mb-0.5">Due Date</span>
+                            <span className="font-medium text-gray-700">{row.due}</span>
+                          </div>
+                          <div className="text-right">
+                            <span className="block text-[10px] text-gray-400 font-semibold uppercase mb-0.5">Payment Date</span>
+                            <span className="font-medium text-gray-700">{row.paid}</span>
+                          </div>
                         </div>
-                        <div className="text-right">
-                          <span className="block text-[10px] text-gray-400 font-semibold uppercase mb-0.5">Payment Date</span>
-                          <span className="font-medium text-gray-700">{row.paid}</span>
+                        <div className="flex justify-between border-t border-gray-100 pt-2 mt-1">
+                          <div>
+                            <span className="block text-[10px] text-gray-400 font-semibold uppercase mb-0.5">Billing Cycle</span>
+                            <span className="font-medium text-gray-700">{row.billingCycle}</span>
+                          </div>
                         </div>
                       </div>
                       {(row.status === 'Paid' || row.status === 'Completed') && (
@@ -294,6 +407,7 @@ export default function FeesSection() {
                     <tr style={{ backgroundColor: '#D9D9D9' }}>
                       <th className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-800 text-center text-base md:text-lg">Fee Type</th>
                       <th className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-800 text-center text-base md:text-lg">Amount</th>
+                      <th className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-800 text-center text-base md:text-lg">Billing Cycle</th>
                       <th className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-800 text-center text-base md:text-lg">Due Date</th>
                       <th className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-800 text-center text-base md:text-lg">Payment Date</th>
                       <th className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-800 text-center text-base md:text-lg">Status</th>
@@ -310,6 +424,7 @@ export default function FeesSection() {
                         <tr key={i} className="hover:bg-gray-50 transition-colors border-b border-gray-100">
                           <td className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-700 text-center text-sm md:text-base">{row.type}</td>
                           <td className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-700 text-center text-sm md:text-base">{row.amountDisplay}</td>
+                          <td className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-700 text-center text-sm md:text-base whitespace-nowrap">{row.billingCycle}</td>
                           <td className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-700 text-center text-sm md:text-base">{row.due}</td>
                           <td className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-700 text-center text-sm md:text-base">{row.paid}</td>
                           <td className="py-3 md:py-4 px-4 md:px-6">
@@ -371,14 +486,22 @@ export default function FeesSection() {
                           {row.status}
                         </span>
                       </div>
-                      <div className="px-4 py-3 bg-gray-50/50 flex justify-between items-center text-xs text-gray-600">
-                        <div>
-                          <span className="block text-[10px] text-gray-400 font-semibold uppercase mb-0.5">Date</span>
-                          <span className="font-medium text-gray-700">{row.date}</span>
+                      <div className="px-4 py-3 bg-gray-50/50 flex flex-col gap-2 text-xs text-gray-600">
+                        <div className="flex justify-between items-center">
+                          <div>
+                            <span className="block text-[10px] text-gray-400 font-semibold uppercase mb-0.5">Date</span>
+                            <span className="font-medium text-gray-700">{row.date}</span>
+                          </div>
+                          <div className="text-right">
+                            <span className="block text-[10px] text-gray-400 font-semibold uppercase mb-0.5">Method</span>
+                            <span className="font-medium text-gray-700">{row.method}</span>
+                          </div>
                         </div>
-                        <div className="text-right">
-                          <span className="block text-[10px] text-gray-400 font-semibold uppercase mb-0.5">Method</span>
-                          <span className="font-medium text-gray-700">{row.method}</span>
+                        <div className="flex justify-between border-t border-gray-100 pt-2 mt-1">
+                          <div>
+                            <span className="block text-[10px] text-gray-400 font-semibold uppercase mb-0.5">Billing Cycle</span>
+                            <span className="font-medium text-gray-700">{row.billingCycle}</span>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -395,6 +518,7 @@ export default function FeesSection() {
                       <th className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-800 text-center text-base md:text-lg">Transaction ID</th>
                       <th className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-800 text-center text-base md:text-lg">Date</th>
                       <th className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-800 text-center text-base md:text-lg">Amount</th>
+                      <th className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-800 text-center text-base md:text-lg">Billing Cycle</th>
                       <th className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-800 text-center text-base md:text-lg">Method</th>
                       <th className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-800 text-center text-base md:text-lg">Status</th>
                     </tr>
@@ -410,6 +534,7 @@ export default function FeesSection() {
                           <td className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-700 text-center text-sm md:text-base">{row.id}</td>
                           <td className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-700 text-center text-sm md:text-base">{row.date}</td>
                           <td className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-700 text-center text-sm md:text-base">{row.amount}</td>
+                          <td className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-700 text-center text-sm md:text-base whitespace-nowrap">{row.billingCycle}</td>
                           <td className="py-3 md:py-4 px-4 md:px-6 font-bold text-gray-700 text-center text-sm md:text-base">{row.method}</td>
                           <td className="py-3 md:py-4 px-4 md:px-6">
                             <div className="flex justify-center items-center">
