@@ -53,6 +53,7 @@ export default function MakePaymentsPage({ onPayNowClick }) {
 
       setFees(pendingInvoices.map(inv => ({
         id: inv._id,
+        invoiceNumber: inv.invoiceNumber,
         type: inv.type,
         invoiceType: inv.invoiceType,
         dueDate: inv.dueDate ? new Date(inv.dueDate).toLocaleDateString('en-GB') : 'N/A',
@@ -60,14 +61,43 @@ export default function MakePaymentsPage({ onPayNowClick }) {
         status: inv.status,
         method: inv.method,
         parentScreenshot: inv.parentScreenshot,
-        transactionId: inv.transactionId
+        transactionId: inv.transactionId,
+        items: inv.items,
+        createdAt: inv.createdAt,
+        billingCycleStart: inv.billingCycleStart,
+        billingCycleEnd: inv.billingCycleEnd,
+        description: inv.description,
+        paidAmount: inv.paidAmount,
+        roomNo: inv.roomNo
       })));
 
       const historyInvoices = allInvoices.filter(inv => {
         if (!inv.status) return false;
-        return inv.status.toLowerCase() === 'paid';
+        return inv.status.toLowerCase() === 'paid' || inv.status.toLowerCase() === 'approved';
       });
-      setPaymentHistory(historyInvoices);
+
+      setPaymentHistory(historyInvoices.map(inv => ({
+        id: inv._id,
+        invoiceNumber: inv.invoiceNumber,
+        type: inv.type,
+        invoiceType: inv.invoiceType,
+        dueDate: inv.dueDate,
+        amount: inv.amount,
+        status: inv.status,
+        method: inv.method,
+        parentScreenshot: inv.parentScreenshot,
+        transactionId: inv.transactionId,
+        items: inv.items,
+        createdAt: inv.createdAt,
+        billingCycleStart: inv.billingCycleStart,
+        billingCycleEnd: inv.billingCycleEnd,
+        description: inv.description,
+        paidAmount: inv.paidAmount,
+        roomNo: inv.roomNo,
+        updatedAt: inv.updatedAt,
+        razorpayPaymentId: inv.razorpayPaymentId,
+        utr: inv.utr
+      })));
 
     } catch (err) {
       console.error('Error fetching pending invoices:', err);
@@ -249,6 +279,20 @@ export default function MakePaymentsPage({ onPayNowClick }) {
     const dateIssuedText = inv.createdAt ? new Date(inv.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : new Date().toLocaleDateString('en-GB');
     const dueDateText = inv.dueDate ? (inv.dueDate.includes('/') ? inv.dueDate : new Date(inv.dueDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })) : (inv.due || '—');
 
+    let cleanDesc = inv.description || "Generated for current billing cycle.";
+    let extractedScreenshot = inv.parentScreenshot || null;
+    if (cleanDesc.includes("| Screenshot:")) {
+      const parts = cleanDesc.split("| Screenshot:");
+      cleanDesc = parts[0].trim();
+      if (!extractedScreenshot) {
+        extractedScreenshot = parts[1].trim();
+      }
+    }
+    cleanDesc = cleanDesc.replace(/^Notes:\s*/i, '');
+    
+    const baseUrl = (process.env.NEXT_PUBLIC_PROD_API_URL || 'http://localhost:5000').replace(/\/$/, '');
+    const toUrl = (p) => p.startsWith('http') ? p : `${baseUrl}/${p.replace(/^\/+/, '')}`;
+
     const htmlContent = `
       <!DOCTYPE html>
       <html>
@@ -362,9 +406,15 @@ export default function MakePaymentsPage({ onPayNowClick }) {
               </div>
               <div class="items-content">
                 ${itemsHtml}
-                <div style="font-size:10px; color:#64748B; margin-bottom:16px; margin-top:16px; white-space:pre-wrap; line-height:1.2; border-top:1px dashed rgba(168,176,150,0.5); padding-top:12px;">Notes: ${inv.description || "Generated for current billing cycle."}</div>
+                <div style="font-size:10px; color:#64748B; margin-bottom:16px; margin-top:16px; white-space:pre-wrap; line-height:1.2; border-top:1px dashed rgba(168,176,150,0.5); padding-top:12px;">Notes: ${cleanDesc}</div>
                 <div style="font-size:10px; color:#64748B; margin-bottom:8px;">UTR / Ref: ${inv.transactionId || "-"}</div>
                 ${inv.method ? '<div style="font-size:10px; color:#64748B; margin-bottom:8px;">Payment Method: <span style="text-transform:capitalize;">' + inv.method.replace(/_/g, " ") + '</span></div>' : ''}
+                ${extractedScreenshot ? `
+                  <div style="margin-top:16px; text-align:center;">
+                    <p style="font-size:10px; font-weight:bold; color:#64748B; text-transform:uppercase; margin-bottom:8px;">Payment Receipt</p>
+                    <img src="${toUrl(extractedScreenshot)}" alt="Payment Receipt" style="max-width:200px; max-height:150px; border:1px solid #E5E7EB; border-radius:4px; object-fit:contain; background:#FAFAFA;" />
+                  </div>
+                ` : ''}
               </div>
               <div class="items-footer">
                 <span class="label">Total Invoice Amount</span>
@@ -390,15 +440,7 @@ export default function MakePaymentsPage({ onPayNowClick }) {
     `;
 
     if (action === 'view') {
-      const blob = new Blob([htmlContent], { type: 'text/html' });
-      const blobUrl = URL.createObjectURL(blob);
-      setViewData({
-        url: blobUrl,
-        method: row.method || 'N/A',
-        screenshot: row.parentScreenshot || null,
-        transactionId: row.transactionId || null,
-        isOnline: row.method === 'online' || row.method === 'Online' || row.method === 'razorpay' || row.method === 'bank_transfer'
-      });
+      setViewData(row);
     } else {
       const printWindow = window.open("", "_blank", "width=900,height=700");
       if (!printWindow) {
@@ -680,74 +722,186 @@ export default function MakePaymentsPage({ onPayNowClick }) {
         </div>
       </div>
     </div>
-      {viewData && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 overflow-y-auto">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-6xl min-h-[90vh] flex flex-col relative my-8">
-            <div className="flex justify-between items-center p-4 border-b">
-              <h2 className="text-lg font-bold">Document Viewer</h2>
-              <button onClick={() => { URL.revokeObjectURL(viewData.url); setViewData(null); }} className="text-gray-500 hover:text-red-500">
-                <X size={24} />
-              </button>
-            </div>
-            <div className="flex-1 flex flex-col lg:flex-row w-full bg-gray-100 min-h-0">
-              <div className="flex-1 min-h-[500px] relative">
-                <iframe src={viewData.url} className="absolute inset-0 w-full h-full border-none" title="PDF Viewer" />
+      {viewData && (() => {
+        const selectedInvoice = viewData;
+        const studentName = studentProfile ? `${studentProfile.firstName || ''} ${studentProfile.lastName || ''}`.trim() : 'Student';
+        const studentIdText = studentProfile?.studentId || "—";
+        const roomNoText = studentProfile?.roomNo || selectedInvoice.roomNo || "—";
+        const invoiceNumberText = selectedInvoice.invoiceNumber || (selectedInvoice.id ? `INV-${selectedInvoice.id.slice(-6).toUpperCase()}` : '—');
+        
+        return (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" onClick={() => setViewData(null)}>
+            <div className="w-full max-w-[520px] max-h-[90vh] overflow-y-auto bg-white rounded-md shadow-2xl relative" onClick={e => e.stopPropagation()} style={{ fontFamily: 'Arial, sans-serif' }}>
+              
+              {/* Header */}
+              <div className="bg-[#a8b096] p-4 flex items-center justify-between h-[100px] relative">
+                <button
+                  onClick={() => setViewData(null)}
+                  style={{ position: "absolute", top: 12, right: 12, background: "rgba(0,0,0,0.1)", border: "none", borderRadius: 10, padding: 6, cursor: "pointer" }}
+                >
+                  <X size={18} color="#1A1F16" />
+                </button>
+                <div className="bg-white p-1 h-16 w-16 flex items-center justify-center">
+                  <img src="/photos/logo1.svg" alt="Logo" className="max-h-full max-w-full" onError={(e) => { e.target.onerror = null; e.target.src = '/parent/logo2.png'; e.target.onerror = () => { e.target.style.display = 'none'; }; }} />
+                </div>
+                <div className="text-center flex-1 px-2 mt-2">
+                  <h2 className="text-lg font-black text-[#1A1F16] m-0 leading-tight">KGF Boys Hostel</h2>
+                  <p className="text-xs font-semibold text-[#3E4B28] m-0">Kokan Global Foundation</p>
+                  <p className="text-[10px] italic font-semibold text-gray-700 m-0 mt-0.5">Official Invoice</p>
+                  <p className="text-[8px] text-gray-800 m-0 leading-tight">KGF Hostel, Ground Floor, Admin Block</p>
+                </div>
               </div>
-              <div className="w-full lg:w-[400px] bg-white border-l border-gray-200 p-6 flex flex-col gap-6 overflow-y-auto shrink-0">
-                <div>
-                  <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider mb-2">Payment Details</h3>
-                  <div className="space-y-3">
+
+              {/* Body */}
+              <div className="px-5 pb-5 pt-0 bg-white">
+                
+                {/* Status Badge */}
+                <div className="flex justify-center -mt-3 mb-5 relative z-10">
+                  <span className={`text-white text-[11px] font-bold px-6 py-1 rounded-sm shadow-sm tracking-wider ${(selectedInvoice.status || '').toLowerCase() === 'paid' ? 'bg-[#10B981]' : (selectedInvoice.status || '').toLowerCase().includes('pending verification') ? 'bg-[#F59E0B]' : 'bg-[#EF4444]'}`}>
+                    {(selectedInvoice.status || 'PENDING').replace(/_/g, " ").toUpperCase()}
+                  </span>
+                </div>
+
+                {/* Combined Details Box */}
+                <div className="border border-[#a8b096]/50 rounded-sm p-3 mb-4">
+                  {/* Billed To Section */}
+                  <div className="mb-3 pb-3 border-b border-[#a8b096]/30">
+                    <p className="text-[9px] font-bold text-[#64748B] uppercase m-0 mb-1">Billed To</p>
+                    <p className="text-[12px] font-bold text-[#1E293B] m-0 capitalize">{studentName}</p>
+                    <p className="text-[10px] text-[#64748B] m-0 mt-0.5">ID: {studentIdText} | Room: {roomNoText}</p>
+                  </div>
+
+                  {/* Invoice Info Section */}
+                  <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <p className="text-xs text-gray-500">Method</p>
-                      <p className="font-semibold text-gray-800 capitalize">{viewData.method.replace(/_/g, ' ')}</p>
+                      <p className="text-[9px] font-bold text-[#64748B] uppercase m-0">Invoice Number</p>
+                      <p className="text-[11px] font-bold text-[#1E293B] m-0 mt-0.5">{invoiceNumberText}</p>
                     </div>
-                    {viewData.transactionId && (
-                      <div>
-                        <p className="text-xs text-gray-500">Transaction ID / UTR</p>
-                        <p className="font-semibold text-gray-800">{viewData.transactionId}</p>
-                      </div>
-                    )}
+                    <div>
+                      <p className="text-[9px] font-bold text-[#64748B] uppercase m-0">Date Issued</p>
+                      <p className="text-[11px] font-bold text-[#1E293B] m-0 mt-0.5">{selectedInvoice.createdAt ? new Date(selectedInvoice.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+                    </div>
+                  </div>
+                  <div className="mt-3">
+                    <p className="text-[9px] font-bold text-[#64748B] uppercase m-0">Due Date</p>
+                    <p className="text-[11px] font-bold text-[#1E293B] m-0 mt-0.5">{selectedInvoice.dueDate ? (selectedInvoice.dueDate.includes('/') ? selectedInvoice.dueDate : new Date(selectedInvoice.dueDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })) : (selectedInvoice.due || '—')}</p>
                   </div>
                 </div>
 
-                {viewData.screenshot && (() => {
-                  const _base = (process.env.NEXT_PUBLIC_PROD_API_URL || 'http://localhost:5000').replace(/\/$/, '');
-                  const _sUrl = viewData.screenshot.startsWith('http') ? viewData.screenshot : `${_base}/${viewData.screenshot.replace(/^\/+/, '')}`;
-                  return (
-                  <div>
-                    <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3">Uploaded Receipt</h3>
-                    <div className="border border-gray-200 rounded-lg overflow-hidden bg-gray-50">
-                      <img 
-                        src={_sUrl} 
-                        alt="Payment Screenshot" 
-                        className="w-full h-auto object-contain max-h-[400px]"
-                        onError={(e) => {
-                          e.target.onerror = null;
-                          e.target.src = "https://via.placeholder.com/400x300?text=Image+Not+Found";
-                        }}
-                      />
-                    </div>
-                    <a 
-                      href={_sUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mt-3 block text-center text-sm font-semibold text-[#4F8DCF] hover:underline"
-                    >
-                      Open Image in New Tab
-                    </a>
+                {/* Items Box */}
+                <div className="border border-[#a8b096]/50 rounded-sm mb-4">
+                  <div className="flex justify-between border-b border-[#a8b096]/50 bg-[#F8FAF5] p-2 px-3">
+                    <span className="text-[9px] font-bold text-[#64748B] uppercase">Description</span>
+                    <span className="text-[9px] font-bold text-[#64748B] uppercase">Amount</span>
                   </div>
-                  );
-                })()}
-                {!viewData.screenshot && viewData.isOnline && (
-                  <div className="p-4 bg-yellow-50 text-yellow-700 rounded-lg text-sm border border-yellow-200">
-                    No receipt image was uploaded for this online payment.
+                  <div className="p-3">
+                    {selectedInvoice.items && selectedInvoice.items.length > 0 ? selectedInvoice.items.map((item, idx) => {
+                      const categoryName = (item.categoryName || item.invoiceType || "Item").replace(/_/g, " ");
+                      let itemDesc = null;
+                      if (item.categoryName === "security_deposit" || item.invoiceType === "security_deposit") {
+                        itemDesc = <p className="text-[9px] text-[#64748B] m-0 mt-0.5 leading-tight">One-time refundable security deposit based on admission criteria.</p>;
+                      }
+                      else if (item.categoryName === "hostel_fee" || item.invoiceType === "hostel_fee" || categoryName.toLowerCase().includes("hostel")) {
+                        let monthBreakdown = null;
+                        if (selectedInvoice.billingCycleStart) {
+                          const months = [];
+                          for (let i = 0; i < 3; i++) {
+                            const start = new Date(selectedInvoice.billingCycleStart);
+                            start.setMonth(start.getMonth() + i);
+                            const end = new Date(start);
+                            end.setMonth(end.getMonth() + 1);
+                            end.setDate(end.getDate() - 1);
+                            const fmt = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+                            months.push(
+                              <div key={i} className="flex justify-between w-full mt-1">
+                                <span className="text-[8.5px] font-medium">• {fmt(start)} - {fmt(end)}</span>
+                                <span className="text-[8.5px] font-medium">Rs. {Math.round(item.amount / 3).toLocaleString("en-IN")}</span>
+                              </div>
+                            );
+                          }
+                          monthBreakdown = <div className="mt-2 pt-1 border-t border-[#a8b096]/20">{months}</div>;
+                        }
+                        itemDesc = (
+                          <div className="text-[9px] text-[#64748B] m-0 mt-0.5 leading-tight w-full">
+                            <p className="m-0">Quarterly hostel fee allocation.</p>
+                            {monthBreakdown}
+                          </div>
+                        );
+                      }
+                      else if (item.categoryName === "mess_fee" || item.invoiceType === "mess_fee") {
+                        itemDesc = <p className="text-[9px] text-[#64748B] m-0 mt-0.5 leading-tight">Standard monthly mess and dining charges.</p>;
+                      }
+                      else if (item.categoryName === "maintenance_fee" || item.invoiceType === "maintenance_fee") {
+                        itemDesc = <p className="text-[9px] text-[#64748B] m-0 mt-0.5 leading-tight">Periodic maintenance and facility usage charges.</p>;
+                      }
+
+                      return (
+                        <div key={idx} className="mb-3">
+                          <div className="flex justify-between items-start">
+                            <p className="text-[13px] font-bold text-[#1E293B] m-0 capitalize">{categoryName}</p>
+                            <p className="text-[13px] font-bold text-[#1E293B] m-0 whitespace-nowrap">Rs. {Number(item.amount || 0).toLocaleString("en-IN")}</p>
+                          </div>
+                          {itemDesc}
+                        </div>
+                      );
+                    }) : (
+                      <div className="mb-3">
+                        <div className="flex justify-between items-start">
+                          <p className="text-[13px] font-bold text-[#1E293B] m-0 capitalize">{selectedInvoice.invoiceType?.replace(/_/g, " ") || selectedInvoice.type || "Combined Invoice"}</p>
+                          <p className="text-[13px] font-bold text-[#1E293B] m-0 whitespace-nowrap">Rs. {Number(selectedInvoice.amount || 0).toLocaleString("en-IN")}</p>
+                        </div>
+                      </div>
+                    )}
+                    {(() => {
+                      let cleanDesc = selectedInvoice.description || "Generated for current billing cycle.";
+                      let extractedScreenshot = selectedInvoice.parentScreenshot || null;
+                      
+                      if (cleanDesc.includes("| Screenshot:")) {
+                        const parts = cleanDesc.split("| Screenshot:");
+                        cleanDesc = parts[0].trim();
+                        if (!extractedScreenshot) {
+                          extractedScreenshot = parts[1].trim();
+                        }
+                      }
+                      
+                      const baseUrl = (process.env.NEXT_PUBLIC_PROD_API_URL || 'http://localhost:5000').replace(/\/$/, '');
+                      const toUrl = (p) => p.startsWith('http') ? p : `${baseUrl}/${p.replace(/^\/+/, '')}`;
+                      
+                      return (
+                        <>
+                          <div className="text-[10px] text-[#64748B] mb-4 mt-2 whitespace-pre-wrap leading-tight">
+                            {cleanDesc}
+                          </div>
+                          <div className="text-[10px] text-[#64748B] mb-2">
+                            UTR / Ref: {selectedInvoice.transactionId || "-"}
+                          </div>
+                          {selectedInvoice.method && (
+                            <div className="text-[10px] text-[#64748B] mb-2">
+                              Payment Method: <span className="capitalize">{selectedInvoice.method.replace(/_/g, " ")}</span>
+                            </div>
+                          )}
+                          {extractedScreenshot && (
+                            <div className="mt-4">
+                              <p className="text-[10px] font-bold text-[#64748B] uppercase mb-1 text-center">Payment Receipt</p>
+                              <a href={toUrl(extractedScreenshot)} target="_blank" rel="noopener noreferrer" className="block hover:opacity-80 transition flex justify-center">
+                                <img src={toUrl(extractedScreenshot)} alt="Payment Receipt" className="w-48 h-32 object-contain bg-gray-50 border border-gray-200 rounded-md cursor-pointer" />
+                              </a>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
-                )}
+                  <div className="border-t border-[#a8b096]/50 bg-[#F8FAF5] p-3 flex justify-between items-center">
+                    <span className="text-xs font-black text-[#1E293B] uppercase tracking-wide">Total Invoice Amount</span>
+                    <span className="text-[13px] font-black text-[#1E293B]">Rs. {(selectedInvoice.amount || 0).toLocaleString("en-IN")}</span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

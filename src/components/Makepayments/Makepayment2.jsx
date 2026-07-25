@@ -354,23 +354,45 @@ export default function Payments({ fee, onBack }) {
               </div>
 
               <div className="space-y-4">
-
-                <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex justify-between items-center">
-                  <div>
-                    <span className="font-bold text-gray-900 block mb-0.5 text-sm">Invoice Amount</span>
-                    <span className="text-[11px] text-gray-500 font-medium">Standard billing charge</span>
+                {fee?.items && fee.items.length > 0 ? (
+                  fee.items.map((item, idx) => {
+                    const catName = (item.categoryName || item.invoiceType || "Item");
+                    const displayName = catName.replace(/_/g, " ");
+                    const catLower = catName.toLowerCase();
+                    return (
+                      <div key={idx} className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex justify-between items-start">
+                        <div>
+                          <span className="font-bold text-gray-900 block mb-1 text-sm capitalize">{displayName}</span>
+                          {catLower.includes('security') ? (
+                            <span className="text-[11px] text-gray-500 font-medium block">One-time refundable deposit</span>
+                          ) : catLower.includes('hostel') ? (
+                            <span className="text-[11px] text-gray-500 font-medium block">Quarterly hostel fee allocation</span>
+                          ) : (
+                            <span className="text-[11px] text-gray-500 font-medium block">Standard billing charge</span>
+                          )}
+                        </div>
+                        <span className="font-extrabold text-gray-800 text-base sm:text-lg mt-1">₹ {Number(item.amount || 0).toLocaleString('en-IN')}</span>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex justify-between items-center">
+                    <div>
+                      <span className="font-bold text-gray-900 block mb-0.5 text-sm">Invoice Amount</span>
+                      <span className="text-[11px] text-gray-500 font-medium">Standard billing charge</span>
+                    </div>
+                    <span className="font-extrabold text-gray-800 text-base sm:text-lg">₹ {totalAmount.toLocaleString('en-IN')}</span>
                   </div>
-                  <span className="font-extrabold text-gray-800 text-base sm:text-lg">₹ {totalAmount.toLocaleString()}</span>
-                </div>
+                )}
 
                 <div className="flex justify-between items-center p-4 sm:p-5 bg-green-600/10 rounded-2xl border-2 border-green-300/50 mt-2">
                   <div>
                     <p className="text-xs text-green-700 font-bold uppercase tracking-wider mb-1">Current Invoice — {fee?.type || 'Fee'}</p>
-                    <p className="text-base sm:text-lg font-extrabold text-gray-900">Standard Billing ({fee?.due || todayStr})</p>
+                    <p className="text-base sm:text-lg font-extrabold text-gray-900">Standard Billing ({fee?.dueDate || fee?.due || todayStr})</p>
                   </div>
                   <div className="text-right">
                     <p className="text-xs text-gray-500 font-bold uppercase tracking-wider mb-1">Total Payable</p>
-                    <p className="text-xl sm:text-2xl md:text-3xl font-extrabold text-green-700">₹ {totalAmount.toLocaleString()}</p>
+                    <p className="text-xl sm:text-2xl md:text-3xl font-extrabold text-green-700">₹ {totalAmount.toLocaleString('en-IN')}</p>
                   </div>
                 </div>
               </div>
@@ -379,7 +401,7 @@ export default function Payments({ fee, onBack }) {
 
           {fee && (
             <div className="flex items-center justify-between text-xs sm:text-sm text-gray-600 px-2 font-semibold pt-3 border-t border-gray-100">
-              <span className="text-gray-400">Invoice ID: <span className="text-gray-700">{fee.id}</span></span>
+              <span className="text-gray-400">Invoice ID: <span className="text-gray-700">{fee.invoiceNumber || fee.id}</span></span>
               <span className="text-amber-600 bg-amber-50 px-3 py-1 rounded-full font-bold border border-amber-200">Due: {fee.dueDate}</span>
             </div>
           )}

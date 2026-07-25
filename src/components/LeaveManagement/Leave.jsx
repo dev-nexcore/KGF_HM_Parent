@@ -669,7 +669,7 @@ export default function LeaveManagementTable() {
 
       {/* View Details Modal */}
       {showViewModal && viewLeave && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4 transition-all duration-300 ease-in-out">
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-[100] p-4 transition-all duration-300 ease-in-out">
           <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto overflow-hidden flex flex-col">
             {/* Header */}
             <div className="bg-[#4F8CCF] text-white px-6 py-4 flex justify-between items-center shrink-0">
@@ -777,7 +777,7 @@ export default function LeaveManagementTable() {
 
       {/* Confirmation Modal (Approve/Reject) */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/30 backdrop-blur-md flex items-center justify-center z-50 p-4 transition-all duration-300 ease-in-out">
+        <div className="fixed inset-0 bg-black/30 backdrop-blur-md flex items-center justify-center z-[100] p-4 transition-all duration-300 ease-in-out">
           <div className="bg-white rounded-lg max-w-md w-full p-6">
             <h3 className="text-lg font-bold mb-4">
               {modalAction === 'approved' ? 'Approve Leave Request' : 'Reject Leave Request'}
