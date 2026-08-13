@@ -134,7 +134,10 @@ export default function LeaveManagementTable() {
         to: endDate,
         reason: leave.reason,
         status: leave.status.toUpperCase(),
-        duration: leave.duration
+        duration: leave.duration,
+        parentComment: leave.parentComment,
+        wardenComments: leave.wardenComments,
+        adminComments: leave.adminComments
       };
     });
   };
@@ -149,6 +152,11 @@ export default function LeaveManagementTable() {
 
   const confirmLeaveAction = async () => {
     if (!selectedLeave) return;
+
+    if (modalAction === 'rejected' && !parentComment.trim()) {
+      toast.error('Rejection reason is required');
+      return;
+    }
 
     setActionLoading(prev => ({ ...prev, [selectedLeave._id]: true }));
 
@@ -759,6 +767,33 @@ export default function LeaveManagementTable() {
                     {viewLeave.reason || <span className="text-gray-400 italic">No reason provided.</span>}
                   </div>
                 </div>
+
+                {viewLeave.parentComment && (
+                  <div className="md:col-span-2 mt-4">
+                    <p className="text-xs font-bold text-purple-500 uppercase tracking-wider mb-2">Parent Feedback</p>
+                    <div className="text-sm font-medium text-purple-800 bg-purple-50 px-4 py-3.5 rounded-xl border border-purple-200 shadow-sm whitespace-pre-wrap italic">
+                      "{viewLeave.parentComment}"
+                    </div>
+                  </div>
+                )}
+
+                {viewLeave.wardenComments && (
+                  <div className="md:col-span-2 mt-4">
+                    <p className="text-xs font-bold text-blue-500 uppercase tracking-wider mb-2">Warden Feedback</p>
+                    <div className="text-sm font-medium text-blue-800 bg-blue-50 px-4 py-3.5 rounded-xl border border-blue-200 shadow-sm whitespace-pre-wrap italic">
+                      "{viewLeave.wardenComments}"
+                    </div>
+                  </div>
+                )}
+
+                {viewLeave.status?.toLowerCase().includes("rejected") && viewLeave.adminComments && (
+                  <div className="md:col-span-2 mt-4">
+                    <p className="text-xs font-bold text-red-500 uppercase tracking-wider mb-2">Admin Rejection Feedback</p>
+                    <div className="text-sm font-medium text-red-800 bg-red-50 px-4 py-3.5 rounded-xl border border-red-200 shadow-sm whitespace-pre-wrap italic">
+                      "{viewLeave.adminComments}"
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
             
@@ -795,7 +830,7 @@ export default function LeaveManagementTable() {
               </div>
 
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                Comment (Optional):
+                {modalAction === 'rejected' ? 'Rejection Reason (Required):' : 'Comment (Optional):'}
               </label>
               <textarea
                 value={parentComment}

@@ -64,6 +64,54 @@ export default function Refunds() {
     }
   };
 
+  // ✅ Handle Refund Type Change and Auto-fetch Security Deposit
+  const handleRefundTypeChange = async (e) => {
+    const selectedType = e.target.value;
+    setRefundType(selectedType);
+
+    if (selectedType === 'Security Deposit') {
+      try {
+        const pInfo = JSON.parse(parentInfo || '{}');
+        if (pInfo.studentId) {
+          const res = await api.get(`/fees?studentId=${pInfo.studentId}`);
+          if (res.data?.feesOverview?.paymentHistory) {
+            const history = res.data.feesOverview.paymentHistory;
+            let secDepositAmount = 0;
+            history.forEach(inv => {
+              const status = inv.status?.toLowerCase();
+              if (status === 'paid' || status === 'completed') {
+                if (inv.type?.toLowerCase().includes('security')) {
+                  secDepositAmount += Number(inv.amount || 0);
+                } else if (inv.items && Array.isArray(inv.items)) {
+                  const sdItem = inv.items.find(item => {
+                    const cat = (item.categoryName || item.invoiceType || '').toLowerCase();
+                    return cat.includes('security');
+                  });
+                  if (sdItem) {
+                    secDepositAmount += Number(sdItem.amount || 0);
+                  }
+                }
+              }
+            });
+
+            if (secDepositAmount > 0) {
+              setAmount(secDepositAmount.toString());
+              toast.success('Security Deposit amount fetched successfully');
+            } else {
+              setAmount('0');
+              toast.error('No paid Security Deposit found');
+            }
+          }
+        }
+      } catch (err) {
+        console.error('Failed to fetch security deposit amount', err);
+        toast.error('Could not auto-fetch Security Deposit');
+      }
+    } else {
+      setAmount('');
+    }
+  };
+
   // ✅ Handle Refund Submission
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -132,16 +180,19 @@ export default function Refunds() {
               </label>
               <select
                 value={refundType}
-                onChange={(e) => setRefundType(e.target.value)}
+                onChange={handleRefundTypeChange}
                 className="w-full px-4 py-3 rounded-md shadow-md border border-gray-300 text-sm sm:text-base"
               >
                 <option value="">Choose Refund Type</option>
-                <option value="Mess fee Overpayment">Mess fee Overpayment</option>
                 <option value="Security Deposit">Security Deposit</option>
-                <option value="Damages Fee">Damages Fee</option>
                 <option value="Others">Others</option>
               </select>
-
+              <div className="mt-2 p-2 bg-red-50 border border-red-200 rounded text-sm font-semibold text-red-600 flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                Only Security Deposit is refundable.
+              </div>
               {refundType === 'Others' && (
                 <div className="mt-3">
                   <label className="block mt-8 text-sm sm:text-base font-semibold text-gray-800">
