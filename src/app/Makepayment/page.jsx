@@ -8,9 +8,11 @@ import Payments from '@/components/Makepayments/Makepayment2';
 
 export default function Home() {
   const [selectedFee, setSelectedFee] = useState(null);
+  const [allFees, setAllFees] = useState([]);
 
-  const handlePayNowClick = (fee) => {
+  const handlePayNowClick = (fee, fees) => {
     setSelectedFee(fee);
+    setAllFees(fees || []);
   };
 
   const handleBack = () => {
@@ -25,7 +27,7 @@ export default function Home() {
         {!selectedFee ? (
           <MakePaymentsPage onPayNowClick={handlePayNowClick} />
         ) : (
-          <Payments fee={selectedFee} onBack={handleBack} />
+          <Payments fee={selectedFee} allFees={allFees} onBack={handleBack} />
         )}
       </div>
     </div>

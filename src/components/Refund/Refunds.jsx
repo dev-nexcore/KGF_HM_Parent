@@ -12,7 +12,9 @@ export default function Refunds() {
   const [refunds, setRefunds] = useState([]);
   const [otherRefundType, setOtherRefundType] = useState('');
   const [loading, setLoading] = useState(false);
-  const router = useRouter()
+  const [selectedRefund, setSelectedRefund] = useState(null);
+  const [showModal, setShowModal] = useState(false);
+  const router = useRouter();
 
   // Get student ID from localStorage (if available)
   // const studentId = typeof window !== 'undefined' ? localStorage.getItem('studentId') : null;
@@ -268,12 +270,13 @@ export default function Refunds() {
                 <th className="p-3 md:p-4 lg:p-5 font-semibold">Amount</th>
                 <th className="p-3 md:p-4 lg:p-5 font-semibold">Reason</th>
                 <th className="p-3 md:p-4 lg:p-5 font-semibold">Status</th>
+                <th className="p-3 md:p-4 lg:p-5 font-semibold text-center">Action</th>
               </tr>
             </thead>
             <tbody>
               {refunds.length === 0 ? (
                 <tr>
-                  <td colSpan="5" className="text-center py-6 text-gray-500">
+                  <td colSpan="6" className="text-center py-6 text-gray-500">
                     No refund requests found.
                   </td>
                 </tr>
@@ -301,6 +304,17 @@ export default function Refunds() {
                           ? refund.status.charAt(0).toUpperCase() + refund.status.slice(1)
                           : 'Pending'}
                       </span>
+                    </td>
+                    <td className="p-3 text-center">
+                      <button 
+                        onClick={() => {
+                          setSelectedRefund(refund);
+                          setShowModal(true);
+                        }}
+                        className="bg-[#BEC5AD] hover:opacity-90 text-black px-3 py-1 md:py-1.5 rounded text-xs md:text-sm font-medium transition-opacity"
+                      >
+                        View
+                      </button>
                     </td>
                   </tr>
                 ))
@@ -348,11 +362,180 @@ export default function Refunds() {
                   <span className="block text-[10px] text-gray-400 font-semibold uppercase mb-1">Reason</span>
                   <p className="text-sm text-gray-700 leading-relaxed">{refund.reason}</p>
                 </div>
+                
+                <div className="px-4 py-3 border-t border-gray-100 flex justify-between items-center text-xs">
+                  <span className="font-semibold text-gray-600">Action:</span>
+                  <button 
+                    onClick={() => {
+                      setSelectedRefund(refund);
+                      setShowModal(true);
+                    }}
+                    className="bg-[#BEC5AD] hover:opacity-90 text-black px-4 py-1.5 rounded font-medium transition-opacity"
+                  >
+                    View
+                  </button>
+                </div>
               </div>
             ))
           )}
         </div>
       </div>
+
+      {showModal && selectedRefund && (
+        <div className="fixed inset-0 z-[999] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm font-sans">
+          <div className="bg-white/95 backdrop-blur-md border border-white/20 rounded-xl shadow-[0_8px_32px_rgba(0,0,0,0.12)] w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50 rounded-t-xl">
+              <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
+                <span className="text-blue-500 text-2xl leading-none">ⓘ</span> Refund Details
+              </h2>
+              <button 
+                onClick={() => setShowModal(false)}
+                className="text-gray-400 hover:text-gray-600 transition-colors text-2xl leading-none"
+              >
+                &times;
+              </button>
+            </div>
+            
+            <div className="p-6 md:p-8 space-y-6">
+              {/* Header Info */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
+                  <span className="text-xs text-gray-500 font-semibold uppercase">Refund ID</span>
+                  <p className="font-mono text-sm font-bold text-gray-800 mt-1">{selectedRefund.refundId || "N/A"}</p>
+                </div>
+                <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
+                  <span className="text-xs text-gray-500 font-semibold uppercase">Date</span>
+                  <p className="text-sm font-bold text-gray-800 mt-1">{formatDate(selectedRefund.requestedAt)}</p>
+                </div>
+                <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
+                  <span className="text-xs text-gray-500 font-semibold uppercase">Status</span>
+                  <div className="mt-1">
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold ${
+                      selectedRefund.status === 'completed' || selectedRefund.status === 'approved' 
+                        ? 'bg-green-100 text-green-700 border border-green-200'
+                        : selectedRefund.status === 'rejected'
+                          ? 'bg-red-100 text-red-700 border border-red-200'
+                          : 'bg-yellow-100 text-yellow-700 border border-yellow-200'
+                    }`}>
+                      {selectedRefund.status ? selectedRefund.status.charAt(0).toUpperCase() + selectedRefund.status.slice(1) : 'Pending'}
+                    </span>
+                  </div>
+                </div>
+                <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
+                  <span className="text-xs text-gray-500 font-semibold uppercase">Total Amount</span>
+                  <p className="text-sm font-bold text-gray-800 mt-1">₹{selectedRefund.amount}</p>
+                </div>
+              </div>
+
+              {/* Financial Breakdown */}
+              <div>
+                <h4 className="text-sm font-bold text-gray-700 border-b pb-2 mb-3">Financial Breakdown</h4>
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                  <div>
+                    <span className="text-xs text-gray-500">Fees</span>
+                    <p className="font-medium text-gray-800">₹{selectedRefund.fees || 0}</p>
+                  </div>
+                  <div>
+                    <span className="text-xs text-gray-500">Security Deposit</span>
+                    <p className="font-medium text-gray-800">
+                      {selectedRefund.securityDeposit ? `₹${selectedRefund.securityDeposit}` : `₹${selectedRefund.amount}`}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-xs text-gray-500">Deduction</span>
+                    <p className="font-medium text-red-600">₹{selectedRefund.deduction || 0}</p>
+                  </div>
+                </div>
+                {selectedRefund.deductionReason && (
+                  <div className="mt-3 bg-red-50 p-3 rounded border border-red-100">
+                    <span className="text-xs text-red-800 font-semibold block mb-1">Deduction Reason</span>
+                    <p className="text-sm text-red-700 italic">{selectedRefund.deductionReason}</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Refund Reason */}
+              <div>
+                <h4 className="text-sm font-bold text-gray-700 border-b pb-2 mb-3">Reason for Refund</h4>
+                <div className="bg-blue-50 p-4 rounded-lg border border-blue-100">
+                  <p className="text-sm text-gray-800 whitespace-pre-wrap">{selectedRefund.reason}</p>
+                </div>
+              </div>
+
+              {/* Payment Details (if completed) */}
+              {selectedRefund.status === 'completed' && (
+                <div>
+                  <h4 className="text-sm font-bold text-gray-700 border-b pb-2 mb-3">Payment Details</h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <span className="text-xs text-gray-500">Payment Method</span>
+                      <p className="font-medium text-gray-800 capitalize">{selectedRefund.paymentMethod ? selectedRefund.paymentMethod.replace('_', ' ') : "N/A"}</p>
+                    </div>
+                    {selectedRefund.paymentMethod === 'cheque' && (
+                      <>
+                        <div>
+                          <span className="text-xs text-gray-500">Cheque Number</span>
+                          <p className="font-medium text-gray-800">{selectedRefund.chequeNumber || "N/A"}</p>
+                        </div>
+                        <div>
+                          <span className="text-xs text-gray-500">Bank Name</span>
+                          <p className="font-medium text-gray-800">{selectedRefund.bankName || "N/A"}</p>
+                        </div>
+                        <div>
+                          <span className="text-xs text-gray-500">Cheque Date</span>
+                          <p className="font-medium text-gray-800">{selectedRefund.chequeDate ? new Date(selectedRefund.chequeDate).toLocaleDateString("en-IN") : "N/A"}</p>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  {selectedRefund.paymentMethod === 'cheque' && selectedRefund.chequeImage && (
+                    <div className="mt-4">
+                      <span className="text-xs text-gray-500 block mb-2">Cheque Image / Screenshot</span>
+                      <a href={`http://localhost:5224${selectedRefund.chequeImage}`} target="_blank" rel="noopener noreferrer">
+                        <img src={`http://localhost:5224${selectedRefund.chequeImage}`} alt="Cheque Screenshot" className="max-h-48 w-auto rounded border border-gray-200 hover:opacity-90 transition-opacity" />
+                      </a>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Admin Notes */}
+              {selectedRefund.adminNotes && (
+                <div>
+                  <h4 className="text-sm font-bold text-gray-700 border-b pb-2 mb-3">Admin Notes</h4>
+                  <div className="bg-gray-50 p-4 rounded-lg border border-gray-100">
+                    <p className="text-sm text-gray-800 whitespace-pre-wrap">{selectedRefund.adminNotes}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Processing Info */}
+              <div>
+                <h4 className="text-sm font-bold text-gray-700 border-b pb-2 mb-3">Processing Details</h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <span className="text-xs text-gray-500">Processed By</span>
+                    <p className="font-medium text-gray-800">{selectedRefund.processedBy?.adminId || "N/A"}</p>
+                  </div>
+                  <div>
+                    <span className="text-xs text-gray-500">Processed Date</span>
+                    <p className="font-medium text-gray-800">{selectedRefund.processedDate ? new Date(selectedRefund.processedDate).toLocaleDateString("en-IN") : "N/A"}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+            
+            <div className="p-6 border-t border-gray-100 flex justify-end bg-gray-50 rounded-b-xl">
+              <button 
+                onClick={() => setShowModal(false)}
+                className="bg-gray-200 hover:bg-gray-300 text-gray-800 px-6 py-2 rounded-lg font-bold transition-colors"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

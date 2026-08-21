@@ -229,9 +229,18 @@ export default function MakePaymentsPage({ onPayNowClick }) {
       }
       else if (item.invoiceType === "hostel_fee" || categoryName.toLowerCase().includes("hostel")) {
         let monthBreakdown = "";
+        let numMonths = 1;
+        if (inv.billingCycleStart && inv.billingCycleEnd) {
+          const s = new Date(inv.billingCycleStart);
+          const e = new Date(inv.billingCycleEnd);
+          numMonths = Math.max(1, Math.round((e - s) / (1000 * 60 * 60 * 24 * 30.44)));
+        } else if (inv.billingCycleStart) {
+          numMonths = 3;
+        }
+
         if (inv.billingCycleStart) {
           const months = [];
-          for (let i = 0; i < 3; i++) {
+          for (let i = 0; i < numMonths; i++) {
             const start = new Date(inv.billingCycleStart);
             start.setMonth(start.getMonth() + i);
             const end = new Date(start);
@@ -241,15 +250,16 @@ export default function MakePaymentsPage({ onPayNowClick }) {
             months.push(
               `<div style="display:flex; justify-content:space-between; width:100%; margin-top:4px;">
                  <span style="font-size:8.5px; font-weight:500;">• ${fmt(start)} - ${fmt(end)}</span>
-                 <span style="font-size:8.5px; font-weight:500;">Rs. ${Math.round((item.amount || inv.amount || 0) / 3).toLocaleString("en-IN")}</span>
+                 <span style="font-size:8.5px; font-weight:500;">Rs. ${Math.round((item.amount || inv.amount || 0) / numMonths).toLocaleString("en-IN")}</span>
                </div>`
             );
           }
           monthBreakdown = `<div style="margin-top:8px; padding-top:4px; border-top:1px solid rgba(168,176,150,0.2);">${months.join("")}</div>`;
         }
+        const defaultDesc = `${numMonths === 3 ? "Quarterly" : (numMonths === 1 ? "Monthly" : "Custom")} hostel fee allocation for Room ${studentProfile?.roomNo || inv.roomNo || "N/A"}.`;
         itemDesc = `
           <div style="font-size:9px; color:#64748B; margin:4px 0 0 0; line-height:1.2; width:100%;">
-            <p style="margin:0;">Quarterly hostel fee allocation for Room ${studentProfile?.roomNo || inv.roomNo || "N/A"}.</p>
+            <p style="margin:0;">${item.description || defaultDesc}</p>
             ${monthBreakdown}
           </div>
         `;
@@ -365,9 +375,9 @@ export default function MakePaymentsPage({ onPayNowClick }) {
             </div>
             <div class="header-text">
               <h2>KGF Boys Hostel</h2>
-              <p class="org">Kokan Global Foundation</p>
+              <p class="org">by Kokan Global Foundation</p>
               <p class="doc">${statusText === "PAID" ? 'Official Payment Receipt' : 'Official Invoice'}</p>
-              <p class="addr">KGF Hostel, Ground Floor, Admin Block</p>
+              <p class="addr">KGF Boys Hostel Panvel</p>
             </div>
             <div style="width: 64px;"></div>
           </div>
@@ -416,10 +426,42 @@ export default function MakePaymentsPage({ onPayNowClick }) {
                   </div>
                 ` : ''}
               </div>
-              <div class="items-footer">
-                <span class="label">Total Invoice Amount</span>
+              <div class="items-footer" style="background:#F8FAF5;">
+                <span class="label">Current Invoice Amount</span>
                 <span class="value">Rs. ${(inv.amount || 0).toLocaleString("en-IN")}</span>
               </div>
+              ${(() => {
+                const allPending = fees.filter(i => (i._id || i.id) !== (inv._id || inv.id));
+                const arrears = allPending.reduce((s, i) => s + Math.max(0, (i.amount || 0) - (i.paidAmount || 0)), 0);
+                if (arrears > 0) {
+                  const itemsStr = allPending.map(i => {
+                    const pd = Math.max(0, (i.amount || 0) - (i.paidAmount || 0));
+                    if (pd <= 0) return '';
+                    const d = i.dueDate ? (typeof i.dueDate === 'string' && i.dueDate.includes('/') ? i.dueDate : new Date(i.dueDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })) : '—';
+                    const n = (i.invoiceType || i.feeType || i.type || 'Fee').replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase());
+                    return `<div style="display:flex;justify-content:space-between;font-size:10px;color:rgba(220,38,38,0.7);margin-bottom:4px;">
+                              <span>• Previous ${n} - ${d}</span>
+                              <span>Rs. ${pd.toLocaleString("en-IN")}</span>
+                            </div>`;
+                  }).join('');
+                  return `
+                    <div style="background:#Fef2f2; border-top:1px solid rgba(168,176,150,0.5); padding:12px;">
+                      <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
+                        <span style="font-size:11px;font-weight:bold;color:rgba(220,38,38,0.9);text-transform:uppercase;letter-spacing:0.05em;">Previous Balance (Arrears)</span>
+                        <span style="font-size:11px;font-weight:bold;color:rgba(220,38,38,0.9);">+ Rs. ${arrears.toLocaleString("en-IN")}</span>
+                      </div>
+                      <div style="padding-left:8px; border-left:2px solid rgba(220,38,38,0.2);">
+                        ${itemsStr}
+                      </div>
+                    </div>
+                    <div class="items-footer" style="background:#F8FAF5; border-top:1px solid rgba(168,176,150,0.5);">
+                      <span class="label">Total Payable</span>
+                      <span class="value">Rs. ${((inv.amount || 0) + arrears).toLocaleString("en-IN")}</span>
+                    </div>
+                  `;
+                }
+                return '';
+              })()}
             </div>
 
             <div class="grid-2">
@@ -429,7 +471,7 @@ export default function MakePaymentsPage({ onPayNowClick }) {
               </div>
               <div class="grid-cell right">
                 <p class="label">Remaining</p>
-                <p class="value">Rs. ${remaining.toLocaleString("en-IN")}</p>
+                <p class="value">Rs. ${(remaining + fees.filter(i => (i._id || i.id) !== (inv._id || inv.id)).reduce((s, i) => s + Math.max(0, (i.amount || 0) - (i.paidAmount || 0)), 0)).toLocaleString("en-IN")}</p>
               </div>
             </div>
           </div>
@@ -503,7 +545,7 @@ export default function MakePaymentsPage({ onPayNowClick }) {
                             </button>
                             <button 
                               onClick={() => {
-                                if (onPayNowClick) onPayNowClick(fee);
+                                if (onPayNowClick) onPayNowClick(fee, fees);
                                 else handlePayNow(fee);
                               }}
                               disabled={payingId === fee.id || fee.status === 'Pending Verification'}
@@ -551,7 +593,7 @@ export default function MakePaymentsPage({ onPayNowClick }) {
                         </button>
                         <button 
                           onClick={() => {
-                            if (onPayNowClick) onPayNowClick(fee);
+                            if (onPayNowClick) onPayNowClick(fee, fees);
                             else handlePayNow(fee);
                           }}
                           disabled={payingId === fee.id || fee.status === 'Pending Verification'}
@@ -746,9 +788,9 @@ export default function MakePaymentsPage({ onPayNowClick }) {
                 </div>
                 <div className="text-center flex-1 px-2 mt-2">
                   <h2 className="text-lg font-black text-[#1A1F16] m-0 leading-tight">KGF Boys Hostel</h2>
-                  <p className="text-xs font-semibold text-[#3E4B28] m-0">Kokan Global Foundation</p>
+                  <p className="text-xs font-semibold text-[#3E4B28] m-0">by Kokan Global Foundation</p>
                   <p className="text-[10px] italic font-semibold text-gray-700 m-0 mt-0.5">Official Invoice</p>
-                  <p className="text-[8px] text-gray-800 m-0 leading-tight">KGF Hostel, Ground Floor, Admin Block</p>
+                  <p className="text-[8px] text-gray-800 m-0 leading-tight">KGF Boys Hostel Panvel</p>
                 </div>
               </div>
 
@@ -803,9 +845,18 @@ export default function MakePaymentsPage({ onPayNowClick }) {
                       }
                       else if (item.categoryName === "hostel_fee" || item.invoiceType === "hostel_fee" || categoryName.toLowerCase().includes("hostel")) {
                         let monthBreakdown = null;
+                        let numMonths = 1;
+                        if (selectedInvoice.billingCycleStart && selectedInvoice.billingCycleEnd) {
+                          const s = new Date(selectedInvoice.billingCycleStart);
+                          const e = new Date(selectedInvoice.billingCycleEnd);
+                          numMonths = Math.max(1, Math.round((e - s) / (1000 * 60 * 60 * 24 * 30.44)));
+                        } else if (selectedInvoice.billingCycleStart) {
+                          numMonths = 3;
+                        }
+
                         if (selectedInvoice.billingCycleStart) {
                           const months = [];
-                          for (let i = 0; i < 3; i++) {
+                          for (let i = 0; i < numMonths; i++) {
                             const start = new Date(selectedInvoice.billingCycleStart);
                             start.setMonth(start.getMonth() + i);
                             const end = new Date(start);
@@ -815,15 +866,16 @@ export default function MakePaymentsPage({ onPayNowClick }) {
                             months.push(
                               <div key={i} className="flex justify-between w-full mt-1">
                                 <span className="text-[8.5px] font-medium">• {fmt(start)} - {fmt(end)}</span>
-                                <span className="text-[8.5px] font-medium">Rs. {Math.round(item.amount / 3).toLocaleString("en-IN")}</span>
+                                <span className="text-[8.5px] font-medium">Rs. {Math.round(item.amount / numMonths).toLocaleString("en-IN")}</span>
                               </div>
                             );
                           }
                           monthBreakdown = <div className="mt-2 pt-1 border-t border-[#a8b096]/20">{months}</div>;
                         }
+                        const defaultDesc = `${numMonths === 3 ? "Quarterly" : (numMonths === 1 ? "Monthly" : "Custom")} hostel fee allocation.`;
                         itemDesc = (
                           <div className="text-[9px] text-[#64748B] m-0 mt-0.5 leading-tight w-full">
-                            <p className="m-0">Quarterly hostel fee allocation.</p>
+                            <p className="m-0">{item.description || defaultDesc}</p>
                             {monthBreakdown}
                           </div>
                         );
@@ -893,9 +945,43 @@ export default function MakePaymentsPage({ onPayNowClick }) {
                     })()}
                   </div>
                   <div className="border-t border-[#a8b096]/50 bg-[#F8FAF5] p-3 flex justify-between items-center">
-                    <span className="text-xs font-black text-[#1E293B] uppercase tracking-wide">Total Invoice Amount</span>
+                    <span className="text-xs font-black text-[#1E293B] uppercase tracking-wide">Current Invoice Amount</span>
                     <span className="text-[13px] font-black text-[#1E293B]">Rs. {(selectedInvoice.amount || 0).toLocaleString("en-IN")}</span>
                   </div>
+                  {(() => {
+                    const allPending = fees.filter(i => (i._id || i.id) !== (selectedInvoice._id || selectedInvoice.id));
+                    const arrears = allPending.reduce((s, i) => s + Math.max(0, (i.amount || 0) - (i.paidAmount || 0)), 0);
+                    if (arrears > 0) {
+                      return (
+                        <>
+                          <div className="border-t border-[#a8b096]/50 bg-[#Fef2f2] p-3">
+                            <div className="flex justify-between items-center mb-2">
+                              <span className="text-[11px] font-bold text-red-600/90 uppercase tracking-wide">Previous Balance (Arrears)</span>
+                              <span className="text-[11px] font-bold text-red-600/90">+ Rs. {arrears.toLocaleString("en-IN")}</span>
+                            </div>
+                            <div className="pl-2 border-l-2 border-red-600/20 flex flex-col gap-1">
+                              {allPending.map((inv, idx) => {
+                                const pd = Math.max(0, (inv.amount || 0) - (inv.paidAmount || 0));
+                                if (pd <= 0) return null;
+                                const d = inv.dueDate ? (typeof inv.dueDate === 'string' && inv.dueDate.includes('/') ? inv.dueDate : new Date(inv.dueDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })) : '—';
+                                return (
+                                  <div key={idx} className="flex justify-between items-center text-[10px] text-red-600/70">
+                                    <span>• Previous {(inv.invoiceType || inv.feeType || inv.type || 'Fee').replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase())} - {d}</span>
+                                    <span>Rs. {pd.toLocaleString("en-IN")}</span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                          <div className="border-t border-[#a8b096]/50 bg-[#F8FAF5] p-3 flex justify-between items-center">
+                            <span className="text-xs font-black text-[#1E293B] uppercase tracking-wide">Total Payable</span>
+                            <span className="text-[13px] font-black text-[#1E293B]">Rs. {((selectedInvoice.amount || 0) + arrears).toLocaleString("en-IN")}</span>
+                          </div>
+                        </>
+                      );
+                    }
+                    return null;
+                  })()}
                 </div>
               </div>
             </div>

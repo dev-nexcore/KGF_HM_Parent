@@ -14,7 +14,7 @@ import card5 from '../../../public/icons/card5.jpg'
 import card6 from '../../../public/icons/card6.avif'
 import card7 from '../../../public/icons/card7.jpg'
 
-export default function Payments({ fee, onBack }) {
+export default function Payments({ fee, allFees, onBack }) {
   const [paymentMethod, setPaymentMethod] = useState('Hostel QR Code');
   const [transactionId, setTransactionId] = useState('');
   const [notes, setNotes] = useState('');
@@ -66,7 +66,7 @@ export default function Payments({ fee, onBack }) {
           setTransactionId(response.data.utr);
         }
 
-        const expectedAmount = Number(fee?.amount || 0);
+        const expectedAmount = Number(payAmount || 0);
         const parsedAmounts = response.data.amounts || [];
         const matched = parsedAmounts.some(val => Math.abs(val - expectedAmount) < 0.1);
 
@@ -113,30 +113,28 @@ export default function Payments({ fee, onBack }) {
   const isHostelFee = fee?.invoiceType === 'hostel_fee'
     || fee?.type?.toLowerCase().includes('hostel');
   const totalAmount = fee?.amount || 0;
-  // Monthly base: both security deposit and hostel fee = 3 months × monthly rate
-  const monthlyBase = Math.round(totalAmount / 3);
+
+  const [paymentOption, setPaymentOption] = useState('current');
+  const displayPendingFees = allFees ? allFees.filter(f => (f.id || f._id) !== (fee.id || fee._id) && f.status !== 'paid' && f.status !== 'Pending Verification').reduce((sum, f) => sum + Math.max(0, (f.amount || 0) - (f.paidAmount || 0)), 0) : 0;
+  const grandTotal = totalAmount + displayPendingFees;
+  const payAmount = paymentOption === 'full' ? grandTotal : totalAmount;
+
+  // Dynamic month calculation
+  let numMonths = 1;
+  if (fee?.billingCycleStart && fee?.billingCycleEnd) {
+    const start = new Date(fee.billingCycleStart);
+    const end = new Date(fee.billingCycleEnd);
+    numMonths = (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth());
+    if (numMonths <= 0) numMonths = 1;
+  } else if (isHostelFee) {
+    numMonths = 3;
+  }
+  const monthlyBase = Math.round(totalAmount / numMonths);
 
   // Date calculation from today
   const today = new Date();
   const formatDate = (d) => d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
   const todayStr = formatDate(today);
-
-  const m1Start = new Date(today);
-  const m1End = new Date(today);
-  m1End.setMonth(m1End.getMonth() + 1);
-  m1End.setDate(m1End.getDate() - 1);
-
-  const m2Start = new Date(today);
-  m2Start.setMonth(m2Start.getMonth() + 1);
-  const m2End = new Date(today);
-  m2End.setMonth(m2End.getMonth() + 2);
-  m2End.setDate(m2End.getDate() - 1);
-
-  const m3Start = new Date(today);
-  m3Start.setMonth(m3Start.getMonth() + 2);
-  const m3End = new Date(today);
-  m3End.setMonth(m3End.getMonth() + 3);
-  m3End.setDate(m3End.getDate() - 1);
 
   const handleProceedToPay = async () => {
     if (!fee) {
@@ -163,9 +161,11 @@ export default function Payments({ fee, onBack }) {
       }
 
       const formData = new FormData();
-      formData.append('invoiceId', fee.id);
-      formData.append('paymentMethod', paymentMethod === 'Cash Payment' ? 'Cash' : 'Hostel QR Code');
-      formData.append('transactionId', transactionId.trim());
+      formData.append('feeId', fee.id || fee._id);
+      formData.append('studentId', fee.studentId);
+      formData.append('transactionId', transactionId);
+      formData.append('amount', payAmount);
+      formData.append('paymentMethod', paymentMethod);
       formData.append('notes', notes.trim());
       if (screenshot) {
         formData.append('screenshot', screenshot);
@@ -222,7 +222,7 @@ export default function Payments({ fee, onBack }) {
         <div className="bg-white rounded-2xl px-4 sm:px-8 py-6 sm:py-8 shadow-[0px_10px_20px_rgba(0,0,0,0.08)] border border-gray-100 relative overflow-hidden">
           <div className="absolute top-0 left-0 right-0 h-2 bg-[#4F8DCF]" />
           <h3 className="text-lg sm:text-xl md:text-2xl font-bold mb-4 sm:mb-6 text-gray-900">
-            Payment Summary — {isSecurityDeposit ? 'Security Deposit' : isHostelFee ? 'Hostel Fee (Quarterly)' : (fee?.type || 'Standard Fee')}
+            Payment Summary — {isSecurityDeposit ? 'Security Deposit' : isHostelFee ? `Hostel Fee (${numMonths === 3 ? 'Quarterly' : numMonths === 1 ? 'Monthly' : 'Custom'})` : (fee?.type || 'Standard Fee')}
           </h3>
 
           {isSecurityDeposit ? (
@@ -277,7 +277,7 @@ export default function Payments({ fee, onBack }) {
                   <h4 className="text-sm sm:text-base font-bold text-gray-900">Hostel Fee — Monthly Calculation Breakdown</h4>
                 </div>
                 <span className="text-xs bg-blue-50 text-blue-700 font-extrabold px-3 py-1 rounded-full border border-blue-200 self-start sm:self-auto">
-                  Quarterly Cycle (3 Months)
+                  {numMonths === 3 ? "Quarterly Cycle (3 Months)" : numMonths === 1 ? "Monthly Cycle (1 Month)" : `Custom Cycle (${numMonths} Months)`}
                 </span>
               </div>
 
@@ -288,44 +288,36 @@ export default function Payments({ fee, onBack }) {
                   <span className="font-bold text-gray-900">₹ {monthlyBase.toLocaleString()} / month</span>
                 </div>
 
-                {/* 3-month breakdown */}
+                {/* dynamic month breakdown */}
                 <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100 shadow-sm overflow-hidden text-xs sm:text-sm font-medium text-gray-600">
-                  <div className="flex justify-between items-center p-4 hover:bg-gray-50/60 transition">
-                    <div className="flex items-center gap-3">
-                      <span className="w-6 h-6 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xs">1</span>
-                      <div>
-                        <span className="font-semibold text-gray-800 block">Month 1</span>
-                        <span className="text-[10px] text-gray-400">{formatDate(m1Start)} → {formatDate(m1End)}</span>
-                      </div>
-                    </div>
-                    <span className="font-bold text-gray-900">₹ {monthlyBase.toLocaleString()}</span>
-                  </div>
+                  {(() => {
+                    const monthsUi = [];
+                    const baseDate = fee?.billingCycleStart ? new Date(fee.billingCycleStart) : new Date();
+                    
+                    for (let i = 0; i < numMonths; i++) {
+                      const start = new Date(baseDate);
+                      start.setMonth(start.getMonth() + i);
+                      const end = new Date(start);
+                      end.setMonth(end.getMonth() + 1);
+                      end.setDate(end.getDate() - 1);
+                      monthsUi.push(
+                        <div key={i} className="flex justify-between items-center p-4 hover:bg-gray-50/60 transition">
+                          <div className="flex items-center gap-3">
+                            <span className="w-6 h-6 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xs">{i + 1}</span>
+                            <div>
+                              <span className="font-semibold text-gray-800 block">Month {i + 1}</span>
+                              <span className="text-[10px] text-gray-400">{formatDate(start)} → {formatDate(end)}</span>
+                            </div>
+                          </div>
+                          <span className="font-bold text-gray-900">₹ {monthlyBase.toLocaleString()}</span>
+                        </div>
+                      );
+                    }
+                    return monthsUi;
+                  })()}
 
-                  <div className="flex justify-between items-center p-4 hover:bg-gray-50/60 transition">
-                    <div className="flex items-center gap-3">
-                      <span className="w-6 h-6 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xs">2</span>
-                      <div>
-                        <span className="font-semibold text-gray-800 block">Month 2</span>
-                        <span className="text-[10px] text-gray-400">{formatDate(m2Start)} → {formatDate(m2End)}</span>
-                      </div>
-                    </div>
-                    <span className="font-bold text-gray-900">₹ {monthlyBase.toLocaleString()}</span>
-                  </div>
-
-                  <div className="flex justify-between items-center p-4 hover:bg-gray-50/60 transition">
-                    <div className="flex items-center gap-3">
-                      <span className="w-6 h-6 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xs">3</span>
-                      <div>
-                        <span className="font-semibold text-gray-800 block">Month 3</span>
-                        <span className="text-[10px] text-gray-400">{formatDate(m3Start)} → {formatDate(m3End)}</span>
-                      </div>
-                    </div>
-                    <span className="font-bold text-gray-900">₹ {monthlyBase.toLocaleString()}</span>
-                  </div>
-
-                  {/* Subtotal row */}
                   <div className="flex justify-between items-center p-4 bg-blue-50/40">
-                    <span className="font-extrabold text-gray-800 text-sm">Total (3 Months × ₹ {monthlyBase.toLocaleString()})</span>
+                    <span className="font-extrabold text-gray-800 text-sm">Total ({numMonths} Month{numMonths > 1 ? "s" : ""} × ₹ {monthlyBase.toLocaleString()})</span>
                     <span className="font-extrabold text-[#4F8DCF] text-base">₹ {totalAmount.toLocaleString()}</span>
                   </div>
                 </div>
@@ -334,10 +326,10 @@ export default function Payments({ fee, onBack }) {
                 <div className="flex justify-between items-center p-4 sm:p-5 bg-[#4F8DCF]/10 rounded-2xl border-2 border-[#4F8DCF]/30 mt-2">
                   <div>
                     <p className="text-xs text-[#4F8DCF] font-bold uppercase tracking-wider mb-1">Current Invoice — Hostel Fee</p>
-                    <p className="text-base sm:text-lg font-extrabold text-gray-900">Quarterly Billing ({todayStr})</p>
+                    <p className="text-base sm:text-lg font-extrabold text-gray-900">{numMonths === 3 ? "Quarterly Billing" : numMonths === 1 ? "Monthly Billing" : `Custom Billing (${numMonths} Months)`} ({todayStr})</p>
                   </div>
                   <div className="text-right">
-                    <p className="text-xs text-gray-500 font-bold uppercase tracking-wider mb-1">Total Payable</p>
+                    <p className="text-xs text-gray-500 font-bold uppercase tracking-wider mb-1">Current Invoice Amount</p>
                     <p className="text-xl sm:text-2xl md:text-3xl font-extrabold text-[#4F8DCF]">₹ {totalAmount.toLocaleString()}</p>
                   </div>
                 </div>
@@ -401,8 +393,60 @@ export default function Payments({ fee, onBack }) {
 
           {fee && (
             <div className="flex items-center justify-between text-xs sm:text-sm text-gray-600 px-2 font-semibold pt-3 border-t border-gray-100">
-              <span className="text-gray-400">Invoice ID: <span className="text-gray-700">{fee.invoiceNumber || fee.id}</span></span>
+              <span className="text-gray-400">Invoice ID: <span className="text-gray-700">{fee.invoiceNumber || fee.id || fee._id}</span></span>
               <span className="text-amber-600 bg-amber-50 px-3 py-1 rounded-full font-bold border border-amber-200">Due: {fee.dueDate}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="mb-6 space-y-3 px-2 sm:px-0">
+          <h4 className="text-sm font-bold text-gray-900 px-1 mb-2">Select Payment Amount</h4>
+          
+          <div 
+            onClick={() => setPaymentOption('current')}
+            className={`flex justify-between items-center p-4 sm:p-5 rounded-2xl border-2 cursor-pointer transition-all ${paymentOption === 'current' ? 'bg-blue-50/80 border-[#4F8DCF] shadow-sm' : 'bg-gray-50 border-gray-200 hover:border-[#4F8DCF]/40 hover:bg-gray-50/80'}`}
+          >
+            <div className="flex items-center gap-4">
+              <div className={`w-5 h-5 shrink-0 rounded-full border-2 flex items-center justify-center transition-colors ${paymentOption === 'current' ? 'border-[#4F8DCF]' : 'border-gray-300'}`}>
+                {paymentOption === 'current' && <div className="w-2.5 h-2.5 rounded-full bg-[#4F8DCF]" />}
+              </div>
+              <div>
+                <p className={`text-xs font-bold uppercase tracking-wider mb-0.5 ${paymentOption === 'current' ? 'text-blue-600' : 'text-gray-500'}`}>Pay Current Invoice</p>
+                <p className="text-base sm:text-lg font-extrabold text-gray-900">₹ {totalAmount.toLocaleString()}</p>
+              </div>
+            </div>
+          </div>
+
+          {displayPendingFees > 0 && (
+            <div 
+              onClick={() => setPaymentOption('full')}
+              className={`flex flex-col p-4 sm:p-5 rounded-2xl border-2 cursor-pointer transition-all ${paymentOption === 'full' ? 'bg-gray-900 border-gray-800 shadow-md' : 'bg-white border-gray-200 hover:border-gray-300 hover:bg-gray-50'}`}
+            >
+              <div className="flex justify-between items-center">
+                <div className="flex items-center gap-4">
+                  <div className={`w-5 h-5 shrink-0 rounded-full border-2 flex items-center justify-center transition-colors ${paymentOption === 'full' ? 'border-white' : 'border-gray-300'}`}>
+                    {paymentOption === 'full' && <div className="w-2.5 h-2.5 rounded-full bg-white" />}
+                  </div>
+                  <div>
+                    <p className={`text-xs font-bold uppercase tracking-wider mb-0.5 ${paymentOption === 'full' ? 'text-gray-300' : 'text-gray-500'}`}>Pay Total Outstanding</p>
+                    <p className={`text-base sm:text-lg font-extrabold ${paymentOption === 'full' ? 'text-white' : 'text-gray-900'}`}>₹ {grandTotal.toLocaleString()}</p>
+                  </div>
+                </div>
+                <div className="text-right flex-shrink-0">
+                   <span className={`text-[10px] sm:text-xs font-bold px-2.5 py-1 rounded-full ${paymentOption === 'full' ? 'bg-red-500/20 text-red-200' : 'bg-red-50 text-red-600 border border-red-100'}`}>+ ₹ {displayPendingFees.toLocaleString()} Arrears</span>
+                </div>
+              </div>
+              
+              {allFees && (
+                <div className={`mt-4 pt-3 border-t pl-9 flex flex-col gap-2 ${paymentOption === 'full' ? 'border-gray-700 text-gray-300' : 'border-gray-200 text-gray-500'}`}>
+                  {allFees.filter(f => (f.id || f._id) !== (fee.id || fee._id) && f.status !== 'paid' && f.status !== 'Pending Verification').map((inv, idx) => (
+                    <div key={idx} className="flex justify-between items-center text-xs">
+                      <span>• {(inv.invoiceType || inv.type || 'Fee').replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase())} - {inv.dueDate}</span>
+                      <span className="font-semibold">₹ {Math.max(0, (inv.amount || 0) - (inv.paidAmount || 0)).toLocaleString("en-IN")}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -446,7 +490,7 @@ export default function Payments({ fee, onBack }) {
                     <div className="w-40 h-40 relative flex items-center justify-center bg-gray-50 rounded-xl mb-2 border border-gray-100">
                       <img
                         src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(
-                          `upi://pay?pa=7510012346@ybl&pn=KGF HOSTEL OFFICIAL&am=${fee?.amount || 0}&cu=INR&tn=Hostel Fee Payment`
+                          `upi://pay?pa=7510012346@ybl&pn=KGF HOSTEL OFFICIAL&am=${payAmount}&cu=INR&tn=Hostel Fee Payment`
                         )}`}
                         alt="KGF Hostel Official Dynamic QR Code"
                         className="w-32 h-32 object-contain"
@@ -456,7 +500,7 @@ export default function Payments({ fee, onBack }) {
                     <p className="text-[10px] text-gray-500 font-semibold">UPI ID: 7510012346@ybl</p>
                     <div className="mt-2 text-center bg-blue-50 px-3 py-1 rounded-lg border border-blue-100 w-full">
                       <p className="text-[10px] text-blue-600 font-bold uppercase tracking-wider">Amount to Pay</p>
-                      <p className="text-sm font-extrabold text-gray-900">₹ {fee?.amount?.toLocaleString()}</p>
+                      <p className="text-sm font-extrabold text-gray-900">₹ {payAmount?.toLocaleString('en-IN')}</p>
                     </div>
                   </div>
 
@@ -465,7 +509,7 @@ export default function Payments({ fee, onBack }) {
                       <p className="font-bold mb-1">Instructions:</p>
                       <ol className="list-decimal list-inside space-y-1 font-medium">
                         <li>Open any UPI app on your mobile device.</li>
-                        <li>Scan the QR code shown on the left (the exact amount of <strong>₹ {fee?.amount?.toLocaleString()}</strong> will be pre-filled automatically).</li>
+                        <li>Scan the QR code shown on the left (the exact amount of <strong>₹ {payAmount?.toLocaleString('en-IN')}</strong> will be pre-filled automatically).</li>
                         <li>Enter the 12-digit UTR / Transaction Reference Number below to confirm.</li>
                       </ol>
                     </div>
