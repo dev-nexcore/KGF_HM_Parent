@@ -161,6 +161,7 @@ export default function Payments({ fee, allFees, onBack }) {
       }
 
       const formData = new FormData();
+      formData.append('invoiceId', fee._id || fee.id);
       formData.append('feeId', fee.id || fee._id);
       formData.append('studentId', fee.studentId);
       formData.append('transactionId', transactionId);
